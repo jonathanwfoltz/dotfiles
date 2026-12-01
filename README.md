@@ -191,6 +191,10 @@ second is what it acts on.
 | `<Leader>pr` | **p**ick **r**esume — reopen the last picker |
 | `<Leader>pw` | **p**ick **w**orkspace symbols (LSP, whole project) |
 | `<Leader>pH` | **p**ick git **H**unks across the repository |
+| `<Leader>ku` | **k**eep the **u**pper side of the conflict under the cursor |
+| `<Leader>kl` | **k**eep the **l**ower side |
+| `<Leader>kb` | **k**eep the **b**ase (zdiff3's middle section) |
+| `<Leader>ka` | **k**eep **a**ll: upper, then lower, without the base |
 | `<Leader>al` | **a**dd **l**abel for the current branch |
 | `<Leader>rl` | **r**emove **l**abel for the current branch |
 | `<Leader>vl` | **v**iew files **l**abelled with the current branch |
@@ -224,7 +228,7 @@ width and the vertical keys change height, matching tmux's `H/J/K/L`.
 Typing a prefix and pausing opens a **clue window** listing what follows it —
 mini.clue, in `plugins/clue.lua`, reading the `desc` every mapping carries. It
 needs no keymap of its own: the triggers are the prefixes. `<Space>` lists the
-twelve verbs, `<Space>p` the pickers, and `gs`, `[`, `]`, `z`, `"`, `'`, `` ` ``,
+thirteen verbs, `<Space>p` the pickers, and `gs`, `[`, `]`, `z`, `"`, `'`, `` ` ``,
 `<C-w>` and `<C-z>` are covered too. There is deliberately no trigger on a bare
 `g`: a quarter of its entries come from hardtime.nvim's throttled keys, which
 carry no usable description and cannot be relabelled from here.
@@ -241,6 +245,16 @@ textobject), `[h`/`]h` and `[H`/`]H` move between hunks, and mini.ai extends
 `an`/`in` are deliberately unmapped so Neovim 0.12's incremental node selection
 keeps them.
 
+**Merge conflicts** are resolved in the file. `]x`/`[x` move to the next or
+previous conflict in the buffer, and `<Leader>k` plus `u`/`l`/`b`/`a` replaces
+the whole conflict under the cursor with the side you keep. Sides are named by
+position, not *ours*/*theirs*: you pull with rebase, and during a rebase git's
+"ours" is the upstream. The message after each keep quotes the marker's own
+label (`HEAD`, a commit, a branch) so you can see whose side it was. Both
+zdiff3 and plain two-way conflicts work; only zdiff3 has a base to keep.
+`<Leader>pc`/`<Leader>pH` move between conflicted files, and
+`git mergetool` with nvimdiff is still there when you want it.
+
 Three operators sit outside leader space too. `gs` plus `a`/`d`/`r`/`f`/`F`/`h`
 adds, deletes, replaces, finds or highlights a surrounding — mini.surround is on
 `gs` rather than its usual `s` so that plain `s`, substitute-character, keeps
@@ -250,10 +264,17 @@ reindenting as they go.
 
 ### Languages
 
-Python, C/C++ and CMake, plus Lua for this config. The `servers` list in
-`lua/plugins/lsp.lua` — `pyright`, `ruff`, `clangd`, `neocmake`, `lua_ls` — is
+Python, C/C++ and CMake, plus Lua and shell for this config. The `servers`
+list in `lua/plugins/lsp.lua` — `pyright`, `ruff`, `clangd`, `neocmake`,
+`lua_ls`, `bashls` — is
 the complete set: mason-lspconfig's `automatic_enable` is off, so an unrelated
 server left in mason's install directory is not quietly started.
+
+**Shell** is bashls (bash-language-server, which mason installs from npm):
+completion, hover with builtin and man-page help, definitions and rename. It
+runs shellcheck for diagnostics as you type when shellcheck is installed from
+the system packages, the same one `make lint` uses; mason doesn't install it.
+There's no shell formatter, so nothing reformats a script on save.
 
 **Python** is pyright for types and ruff for linting, formatting and imports.
 Both read the project's own configuration — `pyproject.toml`, `ruff.toml`,
@@ -326,7 +347,8 @@ signing and credential helpers belong there, since they differ per machine.
 - **Conflicts use `zdiff3`**, which adds the common ancestor between `|||||||`
   and `=======`, and `rerere` replays a resolution you have made before.
   `<Leader>pc` and `<Leader>pH` in nvim only look at the `<<<<<<<` and `>>>>>>>`
-  lines, so they still work.
+  lines, so they still work, and `<Leader>k…` keeps a side, the base included
+  (see nvim's keymaps).
 - **nvimdiff** is the tool for `git difftool` and `git mergetool`. It's only
   used when you run those commands; resolving conflicts in the file is the
   normal workflow.
