@@ -53,6 +53,7 @@ safely('later', function()
       { mode = 'n', keys = '<Leader>g', desc = '+Git' },
       { mode = 'n', keys = '<Leader>j', desc = '+Jump' },
       { mode = 'x', keys = '<Leader>j', desc = '+Jump' },
+      { mode = 'n', keys = '<Leader>k', desc = '+Keep conflict side' },
       { mode = 'n', keys = '<Leader>l', desc = '+List' },
       { mode = 'n', keys = '<Leader>p', desc = '+Pick' },
       { mode = 'n', keys = '<Leader>r', desc = '+Remove label' },

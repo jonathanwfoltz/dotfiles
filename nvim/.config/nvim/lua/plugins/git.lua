@@ -116,4 +116,110 @@ safely('later', function()
   end
 
   vim.keymap.set('n', '<Leader>pH', pick.registry.hunks, { desc = 'Pick git hunks' })
+
+  -- Resolving the conflict under the cursor, zdiff3 or two-way.
+  -- NOTE: sides are named by position, not ours/theirs -- pull rebases, and
+  -- during a rebase git's "ours" is the upstream. The marker's own label is
+  -- echoed after each keep instead.
+  local function is_marker(line, ch)
+    local m = ch:rep(7)
+    return line:sub(1, 7) == m and (#line == 7 or line:sub(8, 8) == ' ')
+  end
+
+  local function conflict_at(lnum)
+    local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    local c = {}
+    for i = lnum, 1, -1 do
+      if is_marker(lines[i], '<') then
+        c.start = i
+        break
+      end
+      if i ~= lnum and is_marker(lines[i], '>') then
+        return nil
+      end
+    end
+    if c.start == nil then
+      return nil
+    end
+    for i = c.start + 1, #lines do
+      local line = lines[i]
+      if is_marker(line, '<') then
+        return nil
+      elseif is_marker(line, '|') and c.base == nil and c.mid == nil then
+        c.base = i
+      elseif line == '=======' and c.mid == nil then
+        c.mid = i
+      elseif is_marker(line, '>') and c.mid ~= nil then
+        c.finish = i
+        break
+      end
+    end
+    if c.finish == nil or lnum > c.finish then
+      return nil
+    end
+    local function label(i)
+      return vim.trim(lines[i]:sub(9))
+    end
+    local function slice(from, to)
+      return vim.list_slice(lines, from, to)
+    end
+    c.upper = slice(c.start + 1, (c.base or c.mid) - 1)
+    c.lower = slice(c.mid + 1, c.finish - 1)
+    c.upper_label, c.lower_label = label(c.start), label(c.finish)
+    if c.base ~= nil then
+      c.base_lines = slice(c.base + 1, c.mid - 1)
+      c.base_label = label(c.base)
+    end
+    return c
+  end
+
+  local function keep(side)
+    local c = conflict_at(vim.fn.line('.'))
+    if c == nil then
+      return vim.notify('No conflict under cursor', vim.log.levels.WARN)
+    end
+    local chosen, from
+    if side == 'upper' then
+      chosen, from = c.upper, c.upper_label
+    elseif side == 'lower' then
+      chosen, from = c.lower, c.lower_label
+    elseif side == 'base' then
+      if c.base_lines == nil then
+        return vim.notify('Conflict has no base section (not zdiff3)', vim.log.levels.WARN)
+      end
+      chosen, from = c.base_lines, c.base_label
+    else
+      chosen = vim.list_extend(vim.list_slice(c.upper), c.lower)
+      from = c.upper_label .. ' + ' .. c.lower_label
+    end
+    vim.api.nvim_buf_set_lines(0, c.start - 1, c.finish, false, chosen)
+    vim.api.nvim_win_set_cursor(0, { c.start, 0 })
+    vim.notify(('Kept %s: %s'):format(side, from ~= '' and from or '(no label)'))
+  end
+
+  local keeps = {
+    u = { 'upper', 'Keep upper side of conflict (<<<<<<<)' },
+    l = { 'lower', 'Keep lower side of conflict (>>>>>>>)' },
+    b = { 'base', 'Keep base of conflict (|||||||)' },
+    a = { 'all', 'Keep upper then lower side of conflict' },
+  }
+  for key, k in pairs(keeps) do
+    vim.keymap.set('n', '<Leader>k' .. key, function()
+      keep(k[1])
+    end, { desc = k[2] })
+  end
+
+  local function jump(flags)
+    for _ = 1, vim.v.count1 do
+      if vim.fn.search([[^<<<<<<<\( \|$\)]], flags) == 0 then
+        return vim.notify('No more conflicts in this buffer')
+      end
+    end
+  end
+  vim.keymap.set('n', ']x', function()
+    jump('sW')
+  end, { desc = 'Next conflict' })
+  vim.keymap.set('n', '[x', function()
+    jump('sbW')
+  end, { desc = 'Previous conflict' })
 end)

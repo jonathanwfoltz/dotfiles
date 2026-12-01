@@ -3,7 +3,7 @@ local safely = require('mini.misc').safely
 
 -- The whole set. Per-server settings live in nvim/lsp/<name>.lua; servers
 -- needing none have no file, clangd included.
-local servers = { 'pyright', 'ruff', 'clangd', 'neocmake', 'lua_ls' }
+local servers = { 'pyright', 'ruff', 'clangd', 'neocmake', 'lua_ls', 'bashls' }
 
 safely('later', function()
   add({
