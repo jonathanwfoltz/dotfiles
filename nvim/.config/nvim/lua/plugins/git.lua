@@ -227,25 +227,22 @@ safely('later', function()
     jump('sbW')
   end, { desc = 'Previous conflict' })
 
-  -- Each side of a conflict gets its own background, its marker line a bold
-  -- version of it, and the marker the key that keeps that side. Linked to the
-  -- Diff* groups so any colorscheme gets matching colors.
-  local sides = {
-    Upper = { link = 'DiffAdd', hint = '<Leader>ku keep upper' },
-    Base = { link = 'DiffDelete', hint = '<Leader>kb keep base' },
-    Lower = { link = 'DiffChange', hint = '<Leader>kl keep lower' },
-  }
+  -- Each side of a conflict gets its own background and its marker line a
+  -- bold version of it. Linked to the Diff* groups so any colorscheme gets
+  -- matching colors. Lower is DiffText, not DiffChange: colorschemes keep
+  -- DiffChange close to Normal (tokyonight's is all but invisible) because
+  -- DiffText is drawn over it.
+  local sides = { Upper = 'DiffAdd', Base = 'DiffDelete', Lower = 'DiffText' }
   local function set_hl()
-    for name, side in pairs(sides) do
-      vim.api.nvim_set_hl(0, 'GitConflict' .. name, { link = side.link, default = true })
-      local src = vim.api.nvim_get_hl(0, { name = side.link, link = false })
+    for name, link in pairs(sides) do
+      vim.api.nvim_set_hl(0, 'GitConflict' .. name, { link = link, default = true })
+      local src = vim.api.nvim_get_hl(0, { name = link, link = false })
       vim.api.nvim_set_hl(
         0,
         'GitConflict' .. name .. 'Marker',
         { bg = src.bg, fg = src.fg, bold = true, default = true }
       )
     end
-    vim.api.nvim_set_hl(0, 'GitConflictHint', { link = 'Comment', default = true })
   end
   set_hl()
 
@@ -253,13 +250,6 @@ safely('later', function()
 
   local function mark(buf, row, group)
     vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, { line_hl_group = group })
-  end
-
-  local function marker(buf, row, name, hint)
-    vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, {
-      line_hl_group = 'GitConflict' .. name .. 'Marker',
-      virt_text = { { '  ' .. hint, 'GitConflictHint' } },
-    })
   end
 
   -- Markers break every parser, so while a buffer has conflicts its
@@ -274,21 +264,21 @@ safely('later', function()
 
     for _, c in ipairs(found) do
       local upper_end = (c.base or c.mid) - 1
-      marker(buf, c.start, 'Upper', sides.Upper.hint)
+      mark(buf, c.start, 'GitConflictUpperMarker')
       for row = c.start + 1, upper_end do
         mark(buf, row, 'GitConflictUpper')
       end
       if c.base ~= nil then
-        marker(buf, c.base, 'Base', sides.Base.hint)
+        mark(buf, c.base, 'GitConflictBaseMarker')
         for row = c.base + 1, c.mid - 1 do
           mark(buf, row, 'GitConflictBase')
         end
       end
-      marker(buf, c.mid, 'Lower', '<Leader>ka keep both')
+      mark(buf, c.mid, 'GitConflictLowerMarker')
       for row = c.mid + 1, c.finish - 1 do
         mark(buf, row, 'GitConflictLower')
       end
-      marker(buf, c.finish, 'Lower', sides.Lower.hint)
+      mark(buf, c.finish, 'GitConflictLowerMarker')
     end
 
     if #found > 0 and vim.diagnostic.is_enabled({ bufnr = buf }) then
