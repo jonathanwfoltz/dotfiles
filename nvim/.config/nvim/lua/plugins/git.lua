@@ -126,35 +126,39 @@ safely('later', function()
     return line:sub(1, 7) == m and (#line == 7 or line:sub(8, 8) == ' ')
   end
 
-  local function conflict_at(lnum)
-    local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
-    local c = {}
-    for i = lnum, 1, -1 do
-      if is_marker(lines[i], '<') then
-        c.start = i
-        break
-      end
-      if i ~= lnum and is_marker(lines[i], '>') then
-        return nil
-      end
-    end
-    if c.start == nil then
-      return nil
-    end
-    for i = c.start + 1, #lines do
-      local line = lines[i]
+  -- Every complete conflict in `lines`, as marker line numbers: start (<),
+  -- base (|, zdiff3 only), mid (=) and finish (>). A block that a new `<`
+  -- interrupts is malformed and dropped.
+  local function scan(lines)
+    local found, c = {}, nil
+    for i, line in ipairs(lines) do
       if is_marker(line, '<') then
-        return nil
+        c = { start = i }
+      elseif c == nil then
+        -- Outside a conflict: nothing else is a marker.
       elseif is_marker(line, '|') and c.base == nil and c.mid == nil then
         c.base = i
       elseif line == '=======' and c.mid == nil then
         c.mid = i
       elseif is_marker(line, '>') and c.mid ~= nil then
         c.finish = i
+        found[#found + 1] = c
+        c = nil
+      end
+    end
+    return found
+  end
+
+  local function conflict_at(lnum)
+    local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    local c
+    for _, cand in ipairs(scan(lines)) do
+      if cand.start <= lnum and lnum <= cand.finish then
+        c = cand
         break
       end
     end
-    if c.finish == nil or lnum > c.finish then
+    if c == nil then
       return nil
     end
     local function label(i)
@@ -222,4 +226,97 @@ safely('later', function()
   vim.keymap.set('n', '[x', function()
     jump('sbW')
   end, { desc = 'Previous conflict' })
+
+  -- Each side of a conflict gets its own background, its marker line a bold
+  -- version of it, and the marker the key that keeps that side. Linked to the
+  -- Diff* groups so any colorscheme gets matching colors.
+  local sides = {
+    Upper = { link = 'DiffAdd', hint = '<Leader>ku keep upper' },
+    Base = { link = 'DiffDelete', hint = '<Leader>kb keep base' },
+    Lower = { link = 'DiffChange', hint = '<Leader>kl keep lower' },
+  }
+  local function set_hl()
+    for name, side in pairs(sides) do
+      vim.api.nvim_set_hl(0, 'GitConflict' .. name, { link = side.link, default = true })
+      local src = vim.api.nvim_get_hl(0, { name = side.link, link = false })
+      vim.api.nvim_set_hl(
+        0,
+        'GitConflict' .. name .. 'Marker',
+        { bg = src.bg, fg = src.fg, bold = true, default = true }
+      )
+    end
+    vim.api.nvim_set_hl(0, 'GitConflictHint', { link = 'Comment', default = true })
+  end
+  set_hl()
+
+  local ns = vim.api.nvim_create_namespace('git_conflict')
+
+  local function mark(buf, row, group)
+    vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, { line_hl_group = group })
+  end
+
+  local function marker(buf, row, name, hint)
+    vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, {
+      line_hl_group = 'GitConflict' .. name .. 'Marker',
+      virt_text = { { '  ' .. hint, 'GitConflictHint' } },
+    })
+  end
+
+  -- Markers break every parser, so while a buffer has conflicts its
+  -- diagnostics are noise; they come back once the last one is resolved.
+  -- Only diagnostics this hid are re-enabled.
+  local function refresh(buf)
+    if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= '' then
+      return
+    end
+    vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+    local found = scan(vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+
+    for _, c in ipairs(found) do
+      local upper_end = (c.base or c.mid) - 1
+      marker(buf, c.start, 'Upper', sides.Upper.hint)
+      for row = c.start + 1, upper_end do
+        mark(buf, row, 'GitConflictUpper')
+      end
+      if c.base ~= nil then
+        marker(buf, c.base, 'Base', sides.Base.hint)
+        for row = c.base + 1, c.mid - 1 do
+          mark(buf, row, 'GitConflictBase')
+        end
+      end
+      marker(buf, c.mid, 'Lower', '<Leader>ka keep both')
+      for row = c.mid + 1, c.finish - 1 do
+        mark(buf, row, 'GitConflictLower')
+      end
+      marker(buf, c.finish, 'Lower', sides.Lower.hint)
+    end
+
+    if #found > 0 and vim.diagnostic.is_enabled({ bufnr = buf }) then
+      vim.diagnostic.enable(false, { bufnr = buf })
+      vim.b[buf].conflict_hid_diagnostics = true
+    elseif #found == 0 and vim.b[buf].conflict_hid_diagnostics then
+      vim.diagnostic.enable(true, { bufnr = buf })
+      vim.b[buf].conflict_hid_diagnostics = nil
+    end
+  end
+
+  local group = vim.api.nvim_create_augroup('git_conflict', { clear = true })
+  vim.api.nvim_create_autocmd('ColorScheme', {
+    group = group,
+    desc = 'Redefine conflict highlights for the new colorscheme',
+    callback = set_hl,
+  })
+  vim.api.nvim_create_autocmd({ 'BufEnter', 'BufWritePost', 'TextChanged', 'InsertLeave' }, {
+    group = group,
+    desc = 'Highlight conflict sides and hide diagnostics while conflicted',
+    callback = function(args)
+      refresh(args.buf)
+    end,
+  })
+  -- This file loads 'later', after the first buffer's BufEnter.
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) then
+      refresh(buf)
+    end
+  end
 end)

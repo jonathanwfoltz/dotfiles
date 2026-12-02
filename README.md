@@ -252,6 +252,13 @@ position, not *ours*/*theirs*: you pull with rebase, and during a rebase git's
 "ours" is the upstream. The message after each keep quotes the marker's own
 label (`HEAD`, a commit, a branch) so you can see whose side it was. Both
 zdiff3 and plain two-way conflicts work; only zdiff3 has a base to keep.
+Each side is tinted (upper green, base red, lower blue, after the colorscheme's
+`Diff*` groups), and each marker line names the key that keeps its side.
+Diagnostics are hidden while a buffer has conflicts, since markers break every
+parser, and come back when the last one is resolved. Hunk signs and `[h`/`]h`
+still work mid merge or rebase: a conflicted file is diffed against the `HEAD`
+side, so hunks cover both the conflicts and what git merged cleanly (`gh`
+cannot stage into an unmerged file; `git add` it once resolved).
 `<Leader>pc`/`<Leader>pH` move between conflicted files, and
 `git mergetool` with nvimdiff is still there when you want it.
 
